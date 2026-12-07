@@ -9,7 +9,7 @@
 [![Shopify Apps](https://img.shields.io/badge/Catalog-27%2C000%2B%20Apps-008060?style=for-the-badge&logo=shopify&logoColor=white)](https://apps.shopify.com)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success?style=for-the-badge&logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
-[![Privacy Friendly](https://img.shields.io/badge/Privacy-100%25%20Client--Side-informational?style=for-the-badge)](#-privacy--security)
+[![Privacy Policy](https://img.shields.io/badge/Privacy-Policy-informational?style=for-the-badge)](PRIVACY.md)
 
 <br/>
 
@@ -29,6 +29,7 @@
 - [Installation](#-installation)
 - [Frequently Asked Questions](#-frequently-asked-questions)
 - [Privacy & Security](#-privacy--security)
+- [Privacy Policy](PRIVACY.md)
 - [License](#-license)
 
 ---
@@ -37,27 +38,32 @@
 
 When auditing ecommerce stores, finding out what technology powers a Shopify storefront often involves tedious manual inspection of theme files, network tabs, and messy DOM trees.
 
-**Which Shopify App** automates this completely. Built on a multi-signal detection engine cross-referenced against over **27,000 Shopify applications**, it analyzes live stores in real-time and categorizes findings into a clean, 3-column intelligence dashboard.
+**Which Shopify App** automates this completely. Built on a multi-signal detection engine cross-referenced against a catalog of **27,000+ Shopify applications**, it analyzes live stores in real-time and presents findings in a sidebar dashboard: one category list at a time (Active Apps, Apps Using Scripts, or Residual App Code), with a store info bar on top.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        WHICH SHOPIFY APP                               │
-│                   store.myshopify.com [COPIED!]                        │
-├─────────────────────┬──────────────────────────┬───────────────────────┤
-│    ACTIVE APPS      │    APPS USING SCRIPTS    │   RESIDUAL APP CODE   │
-│ (Confirmed Active)  │      (CDN / Scripts)     │     (Ghost Code)      │
-├─────────────────────┼──────────────────────────┼───────────────────────┤
-│ • Klaviyo (App Block)│ • Meta Pixel (ScriptTag) │ • Loox (Old Snippet)  │
-│ • Judge.me (Widget) │ • Hotjar (Head Script)   │ • Yotpo (Empty Div)   │
-│ • ReCharge (Embed)  │ • Google Tag Manager     │ • Privy (Dead Code)   │
-└─────────────────────┴──────────────────────────┴───────────────────────┘
+│  WHICH SHOPIFY APP  v1.2                          [Export Audit]       │
+├────────────────────────────────────────────────────────────────────────┤
+│  Store URL: store.com  │  MyShopify: store.myshopify.com [copy]       │
+│  Theme: Dawn  │  Architecture: High-Conversion Stack                  │
+├──────────────────────┬─────────────────────────────────────────────────┤
+│  SIDEBAR             │  ACTIVE APPS (single list)                    │
+│  ● Active Apps    12 │  ┌──────────┐ ┌──────────┐ ┌──────────┐       │
+│  ● Apps w/ Scripts 5 │  │ Klaviyo  │ │ Judge.me │ │ ReCharge │       │
+│  ● Residual Ghosts 3 │  │ App Block│ │ Widget   │ │ Embed    │       │
+│                      │  └──────────┘ └──────────┘ └──────────┘       │
+│  Total Detected: 20  │  (pick a sidebar item to switch lists)        │
+├──────────────────────┴─────────────────────────────────────────────────┤
+│  🔒 Client-side detection  │  Re-scan Store                          │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
 ## 🚀 Key Features
 
-### 1. 📊 3-Column Intelligence Dashboard
+### 1. 📊 Sidebar Intelligence Dashboard
+The popup (800×600) has a header with the store's info bar — Store URL, MyShopify handle (1-click copy), Theme, and architecture stack — above a two-pane layout: a left sidebar for switching between the three finding categories, and a single scrollable card list showing the selected category. A search box filters the visible list, and the footer offers a Markdown export and a re-scan button.
 * **Active Apps**: Verified live installations actively rendering via Shopify OS 2.0 Theme App Blocks (`shopify://apps/...`), embed blocks, or corroborated DOM components.
 * **Apps Using Scripts**: Background scripts, tracking pixels, and headless third-party CDNs actively executing on the storefront.
 * **Residual App Code ("Ghosts")**: Orphaned Liquid snippets, abandoned container elements, and dead script tags left behind in the merchant's theme after an app has been uninstalled.
@@ -65,7 +71,7 @@ When auditing ecommerce stores, finding out what technology powers a Shopify sto
 ### 2. 🔍 Multi-Signal Precision Verification
 Unlike naive scrapers that perform simple string searches, the detection engine correlates multiple independent layers:
 * **Shopify Theme App Extensions**: Inspects official OS 2.0 Theme App Block comments and attributes.
-* **Network & CDN Fingerprints**: Matches third-party asset requests, script URLs, and proxy routes (`/apps/*`, `/a/*`).
+* **Network & CDN Fingerprints**: Matches third-party asset requests, script URLs, and proxy routes (`/apps/*`, `/a/*`) seen in the page's own resource entries — and, only while Chrome DevTools is open on the tab, requests forwarded by the DevTools network panel. The extension is not a general always-on network interceptor: it cannot see network traffic beyond what the page exposes and what DevTools forwards while open.
 * **Dynamic DOM Mutation Observer**: Watches for asynchronously injected scripts and delayed widget mounts.
 * **Main-World JavaScript Bridge**: Safely reads sanitized runtime variables (e.g. `window.Shopify`, `window.klaviyo`, `window.Loox`) via an isolated script bridge.
 * **Inline Snippet Inspection**: Scans theme configuration blocks and Liquid snippet artifacts.
@@ -76,12 +82,13 @@ Unlike naive scrapers that perform simple string searches, the detection engine 
 * **Architecture Stack Profile**: Classifies high-conversion stacks, subscription architectures, and custom headless builds.
 
 ### 4. 📚 Comprehensive 27,000+ App Catalog
-The official production extension distributed on the Chrome Web Store bundles detection signatures for the entire catalog of over **27,000 official Shopify App Store applications**, providing instant recognition for apps across all categories: Marketing, Reviews, Fulfillment, Subscriptions, SEO, and Page Builders. *(Note: The open-source repository provides `apps-database.sample.json` as a schema template for contributors).*
+The official production extension distributed on the Chrome Web Store bundles detection signatures for the entire catalog of **27,000+ official Shopify App Store applications**, providing instant recognition for apps across all categories: Marketing, Reviews, Fulfillment, Subscriptions, SEO, and Page Builders. *(Note: The open-source repository provides `apps-database.sample.json` as a schema template for contributors).*
 
-### 5. 🔒 100% Client-Side Privacy
-* Zero external logging or backend servers.
+### 5. 🔒 Local Detection, Honest About Network Requests
+* Detection and analysis run locally in your browser tab — there is no backend server and no analytics.
+* **Not zero-network, though:** resolving and displaying app logos contacts Shopify (`apps.shopify.com` for the app slug, `cdn.shopify.com` for listing images) and, for a few apps, third-party icon hosts. See [PRIVACY.md](PRIVACY.md) for exactly what leaves your machine, to whom, and how long local data is kept.
 * All detection and analysis happen entirely in your local browser tab.
-* Zero data collection of merchant store data or user activity.
+* No data collection of merchant store data or user activity by the extension itself, and nothing is sold or shared.
 
 ---
 
@@ -95,7 +102,7 @@ The official production extension distributed on the Chrome Web Store bundles de
         ┌───────────────────┬──────────┴──────────┬───────────────────┐
         ▼                   ▼                     ▼                   ▼
  ┌──────────────┐    ┌──────────────┐      ┌──────────────┐    ┌──────────────┐
- │  Theme & DOM │    │ Network & CDN│      │   Mutation   │    │  Main-World  │
+ │  Theme & DOM │    │ Page Resource│      │   Mutation   │    │  Main-World  │
  │  App Blocks  │    │ Script Tags  │      │   Observer   │    │  JS Bridge   │
  └──────┬───────┘    └──────┬───────┘      └──────┬───────┘    └──────┬───────┘
         │                   │                     │                   │
@@ -122,7 +129,7 @@ The detection process executes across three robust stages:
 
 1. **Signal Interception (4 Concurrent Probes)**:
    - **Theme & DOM Inspector**: Identifies official Shopify OS 2.0 Theme App Extensions (`shopify://apps/...`) and section blocks embedded in the HTML tree.
-   - **Network & CDN Interceptor**: Matches external script sources, vendor hostnames, and proxy endpoints (`/apps/*`, `/a/*`).
+   - **Page Resources & DevTools Network**: Matches external script sources, vendor hostnames, and proxy endpoints (`/apps/*`, `/a/*`) from the page's performance resource entries. When Chrome DevTools is open on the tab, the DevTools panel additionally forwards request URLs for matching. This is not a general always-on network interceptor — without DevTools open, the extension only sees what the page itself exposes.
    - **Mutation Observer**: Monitors asynchronously injected widgets, customer portal frames, and late-loading tracking pixels.
    - **Main-World Bridge**: Reads sanitized page-level runtime variables (e.g. `window.Shopify`, app instances) via an isolated script bridge.
 
@@ -164,12 +171,26 @@ which-shopify-app/
 │   │   ├── devtools.html             # DevTools panel wrapper
 │   │   └── devtools.js               # Network request listener
 │   └── popup/
-│       ├── popup.html                # 3-column intelligence dashboard
+│       ├── popup.html                # Sidebar + single-list dashboard
 │       ├── popup.css                 # Standalone CSP-compliant styles
 │       └── popup.js                  # UI state management & live rendering
+├── scripts/
+│   ├── enrich-database-logos.js      # Offline icon enrichment from a Shopify App Store CSV
+│   ├── measure-db-coverage.js        # Per-field coverage of the real catalog
+│   └── perf-harness.js               # Real scan timings against the real catalog
+├── test/
+│   ├── fixtures/
+│   │   └── apps-50.json              # Synthetic 50-app fixture (tests only)
+│   ├── test-dedup.js                 # Detector dedup / subsumption suites
+│   └── verify_detector.py            # Cross-checks for catalog, globals, popup & classification
+├── .github/
+│   └── workflows/
+│       └── ci.yml                    # CI: npm test on push / pull request
 ├── .gitignore                        # Git exclusion rules
 ├── LICENSE                           # MIT License
+├── PRIVACY.md                        # Privacy policy (linked from the store listing)
 ├── manifest.json                     # Chrome Extension Manifest V3 specification
+├── package.json                      # npm test script (node --check + test suites)
 └── README.md                         # Project documentation
 ```
 
@@ -201,7 +222,7 @@ Generic tech stack detectors only look for a few top apps by matching common scr
 
 <details>
 <summary><strong>Does this extension collect or sell my data?</strong></summary>
-No. The extension operates 100% locally on your machine. No URLs, merchant information, or browsing activity are ever transmitted to any server.
+No — it does not collect, sell, or share your data, and it has no backend server or analytics. Detection runs locally in your browser. It does make network requests to Shopify and third-party icon hosts when it resolves and displays app logos (the app slug is sent to <code>apps.shopify.com</code> for the lookup, and logo images are fetched from <code>cdn.shopify.com</code> or the app's icon host). Scan results are stored only locally on your device. See <a href="PRIVACY.md">PRIVACY.md</a> for the full picture.
 </details>
 
 ---
@@ -209,9 +230,24 @@ No. The extension operates 100% locally on your machine. No URLs, merchant infor
 ## 🛡️ Privacy & Security
 
 * **`activeTab`**: Used solely to analyze the DOM of the active browser tab when you click the extension.
-* **`storage`**: Stores local results on your device to display instant audits upon revisiting stores.
-* **`scripting`**: Injects the lightweight main-world bridge to read sanitized Shopify theme properties.
-* **Zero Telemetry**: No third-party analytics, tracking pixels, or remote logging.
+* **`storage`**: Stores scan results and resolved icon URLs locally on your device, so revisiting a store shows its last audit instantly.
+* **No `scripting` permission**: The extension does not use `chrome.scripting`. The main-world bridge (`src/content/injected.js`) is loaded as a page `<script>` via `web_accessible_resources`, which is the only entry that resource list contains.
+* **No telemetry**: No analytics SDK, tracking pixels, or remote logging, and no backend server of the extension's own.
+* **But not zero-network**: resolving and displaying app logos sends app slugs to `apps.shopify.com` and fetches logo images from `cdn.shopify.com` (and, for a few apps, third-party icon hosts). Full details — what leaves the machine, to whom, and retention — are in [PRIVACY.md](PRIVACY.md).
+
+## 📊 Database Coverage
+
+The bundled catalog is described as **27,000+** apps everywhere in this repo (see the note in `CHANGELOG.md` — the exact live count has not been verified against the private production database, which is gitignored and not in this repository).
+
+To measure what the real database actually covers, run (with the real `src/data/apps-database.json` present):
+
+```bash
+node scripts/measure-db-coverage.js
+```
+
+It reports, per signal field (`domains`, `scripts`, `globals`, `dom`, `cdn_fingerprints`, `proxy_paths`, `webhook_patterns`, `icon`, `slug`, …), how many catalog entries have that field populated, plus how many entries have no usable signal at all. See the header comment in `scripts/measure-db-coverage.js` for options.
+
+The catalog's icons were enriched offline by `scripts/enrich-database-logos.js`, which reads a Shopify App Store listing dataset (CSV with app slugs and official `cdn.shopify.com/app-store/listing_images/…` icon URLs) and writes the matched icons into `apps-database.json`. The dataset itself is not in this repository: pass its path explicitly — `node scripts/enrich-database-logos.js <path/to/shopify_apps.csv>` or set `ENRICH_CSV_PATH` — and see the script's header comment for the expected columns.
 
 ---
 
