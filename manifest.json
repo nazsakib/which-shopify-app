@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Which Shopify App — App & Theme Detector",
-  "version": "1.2.1",
-  "description": "Detect Shopify apps with 99% accuracy using multi-layer intelligence.",
+  "version": "1.3.0",
+  "description": "Detect Shopify apps and themes with multi-signal intelligence against a 27,000+ app catalog.",
+  "minimum_chrome_version": "109",
   "permissions": [
     "activeTab",
-    "storage",
-    "scripting"
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -20,6 +20,7 @@
       "js": [
         "src/content/fingerprint-engine.js",
         "src/content/mutation-detector.js",
+        "src/data/app-aliases.js",
         "src/content/detector-engine.js",
         "src/content/content.js"
       ],
@@ -27,8 +28,10 @@
     }
   ],
   "devtools_page": "src/devtools/devtools.html",
+  "options_page": "src/options/options.html",
   "action": {
     "default_popup": "src/popup/popup.html",
+    "default_title": "Which Shopify App",
     "default_icon": {
       "16": "assets/icons/action16.png",
       "32": "assets/icons/action32.png",
@@ -45,18 +48,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "src/data/apps-database.json",
-        "src/data/apps-database.sample.json",
-        "src/content/injected.js",
-        "assets/icons/icon16.png",
-        "assets/icons/icon32.png",
-        "assets/icons/icon48.png",
-        "assets/icons/icon128.png",
-        "assets/icons/action16.png",
-        "assets/icons/action32.png",
-        "assets/icons/action48.png",
-        "assets/icons/action128.png",
-        "assets/icons/app-shield.svg"
+        "src/content/injected.js"
       ],
       "matches": ["<all_urls>"]
     }
