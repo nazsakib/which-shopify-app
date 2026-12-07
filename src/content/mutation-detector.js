@@ -1,3 +1,12 @@
+// Shopify platform domains that must never, by themselves, identify a
+// third-party app (same guard scanScripts()/checkNetwork() use — fix A4).
+// Named distinctly from detector-engine.js's GENERIC_PLATFORM_DOMAINS:
+// content scripts share one global scope, so a second `const` with the
+// same name would throw on load.
+const MUTATION_PLATFORM_DOMAINS = new Set([
+  'shopify.com', 'myshopify.com', 'shopifycdn.net', 'shopifycloud.com', 'shopifysvc.com'
+]);
+
 class MutationDetector {
   constructor(apps) {
     this.apps = Array.isArray(apps) ? apps : [];
@@ -11,6 +20,7 @@ class MutationDetector {
   }
 
   start(onDetection, onComplete) {
+    this._stopped = false;
     if (onDetection && typeof onDetection === 'function') {
       this.onDetection(onDetection);
     }
@@ -63,7 +73,10 @@ class MutationDetector {
       });
     }
 
-    setTimeout(() => this.stop(), this.maxWaitTime);
+    // Fix P6 (verified): the observer disconnects at the end of the
+    // observation window — stop() calls this.observer.disconnect() and
+    // nulls the observer, and is scheduled here after maxWaitTime (~10s).
+    this._windowTimer = setTimeout(() => this.stop(), this.maxWaitTime);
   }
 
   scanExistingScripts() {
@@ -99,10 +112,18 @@ class MutationDetector {
       
       this.apps.forEach(app => {
         if (!app) return;
-        
+
         if (Array.isArray(app.domains)) {
           for (const domain of app.domains) {
-            if (domain && srcLower.includes(domain.toLowerCase())) {
+            if (!domain) continue;
+            const domainLower = domain.toLowerCase();
+            // Fix A4: platform-domain guard — the same
+            // GENERIC_PLATFORM_DOMAINS guard scanScripts()/checkNetwork()
+            // use. A late-injected Shopify platform script (e.g. from
+            // shopifycdn.net / shopifycloud.com) must not false-positive
+            // as a third-party app install.
+            if (MUTATION_PLATFORM_DOMAINS.has(domainLower)) continue;
+            if (srcLower.includes(domainLower)) {
               this.reportDetection(app.name, { url: src, domain, timing: isLate ? 'delayed' : 'early' });
               return;
             }
@@ -137,7 +158,16 @@ class MutationDetector {
   }
 
   stop() {
+    // Idempotent: a second stop() (e.g. window timer firing after an
+    // explicit stop) must not re-fire onComplete.
+    if (this._stopped) return;
+    this._stopped = true;
+    if (this._windowTimer) {
+      clearTimeout(this._windowTimer);
+      this._windowTimer = null;
+    }
     if (this.observer) {
+      // Fix P6: disconnect at the end of the observation window.
       this.observer.disconnect();
       this.observer = null;
     }
