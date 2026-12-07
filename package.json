@@ -1,0 +1,9 @@
+{
+  "name": "which-shopify-app",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Which Shopify App — multi-signal Shopify app & theme detector (Chrome, Manifest V3).",
+  "scripts": {
+    "test": "node --check src/background/background.js && node --check src/content/content.js && node --check src/content/detector-engine.js && node --check src/content/fingerprint-engine.js && node --check src/content/injected.js && node --check src/content/mutation-detector.js && node --check src/data/app-aliases.js && node --check src/devtools/devtools.js && node --check src/options/options.js && node --check src/popup/popup.js && node --check scripts/enrich-database-logos.js && node --check scripts/measure-db-coverage.js && node --check scripts/perf-harness.js && node test/test-dedup.js && node test/test-popup-render.js && node test/test-background-icon-cache.js && node test/test-mutation-timing.js && node test/test-storage-ttl.js && node test/test-theme-detection.js && node test/test-scan-request-fast-path.js && python3 test/verify_detector.py"
+  }
+}
