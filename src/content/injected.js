@@ -34,6 +34,30 @@
     "vwo", "yotpo", "zE", "zendeskWebWidget", "zsiq"
   ];
 
+// Review fix S3 — main-world bridge token contract: the content script
+// attaches a per-page random token to this injected <script> tag as
+// dataset.wsaToken (content.js injectGlobalsScript() — implemented by the
+// content-script worker). Capture it here at load, from
+// document.currentScript, and include it as data.token in EVERY
+// postMessage below, so the content script can verify the message came
+// from this injected script and not from page code spoofing the
+// SHOPIFY_APP_GLOBALS type. (The content script verifies the token; this
+// file only attaches it.)
+const wsaToken = (function() {
+  try {
+    const current = document.currentScript;
+    return (current && current.dataset && current.dataset.wsaToken) || null;
+  } catch (e) {
+    return null;
+  }
+})();
+
+// Review fix P5: only post when the set of globals (or the Shopify
+// object) actually changed since the last post, instead of sending the
+// same globals 3x (immediate, 1.2s, 2.8s) plus on every rescan.
+let lastSentGlobalsKey = null;
+let lastSentShopifyKey = null;
+
   function extractAndSendGlobals() {
     try {
       const shopifyData = {
@@ -60,8 +84,18 @@
         }
       }
 
+      // Fix P5: diff against the previously sent set; post only on change.
+      const globalsKey = activeGlobals.slice().sort().join('\n');
+      const shopifyKey = JSON.stringify(shopifyData);
+      if (globalsKey === lastSentGlobalsKey && shopifyKey === lastSentShopifyKey) {
+        return;
+      }
+      lastSentGlobalsKey = globalsKey;
+      lastSentShopifyKey = shopifyKey;
+
       window.postMessage({
         type: 'SHOPIFY_APP_GLOBALS',
+        token: wsaToken,
         globals: activeGlobals,
         shopify: shopifyData
       }, '*');
