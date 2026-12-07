@@ -1,17 +1,105 @@
 /**
  * Offline Enrichment Script: Pre-populates official Shopify App Store icons into apps-database.json
  *
- * Sourced from official Shopify App Store dataset with high-resolution listing CDN images:
- * https://cdn.shopify.com/app-store/listing_images/<id>/icon/<token>.png
+ * Dataset
+ * -------
+ * The input is a Shopify App Store listing dataset (CSV, one app per row)
+ * with the official high-resolution listing CDN images:
+ *   https://cdn.shopify.com/app-store/listing_images/<id>/icon/<token>.png
+ *
+ * Expected columns (by position — the header row, if present, is skipped):
+ *   1. app slug (e.g. "klaviyo-email-marketing")
+ *   2. (any) — not used
+ *   3. app display name (e.g. "Klaviyo") — may contain commas inside quotes
+ *   ... plus a field somewhere in the row containing the icon URL above.
+ *
+ * The dataset is NOT in this repository (it is a large third-party export
+ * and is not redistributed here). Supply its path explicitly:
+ *
+ *   node scripts/enrich-database-logos.js <path/to/shopify_apps.csv>
+ *   ENRICH_CSV_PATH=<path/to/shopify_apps.csv> node scripts/enrich-database-logos.js
+ *
+ * The script writes the matched icons into src/data/apps-database.json
+ * (the private production catalog, gitignored). It never touches the
+ * sample database (src/data/apps-database.sample.json).
+ *
+ * CSV parsing is done by the small quoted-field parser below (no new
+ * dependencies): fields may be double-quoted, quoted fields may contain
+ * commas and newlines, and a doubled double-quote ("") inside a quoted
+ * field is an escaped quote. The previous implementation used a naive
+ * line.split(',') and broke on app names containing commas.
  */
 
 const fs = require('fs');
 const path = require('path');
-const readline = require('readline');
+
+// The CSV path must come from the command line or the environment — never
+// from a hardcoded absolute path on a single developer's machine.
+const csvPath = process.argv[2] || process.env.ENRICH_CSV_PATH;
+const dbPath = path.join(__dirname, '../src/data/apps-database.json');
+
+// Matches an official Shopify App Store listing icon URL anywhere in a row.
+const ICON_URL_RE = /(https:\/\/cdn\.shopify\.com\/app-store\/listing_images\/[a-f0-9]+\/icon\/[^\s",]+)/;
+
+/**
+ * Parse CSV text into rows of fields (RFC 4180-style):
+ * double-quoted fields, commas/newlines inside quotes, "" as an escaped quote.
+ */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += c;
+      }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n') {
+      row.push(field);
+      field = '';
+      rows.push(row);
+      row = [];
+    } else if (c === '\r') {
+      // Lone CR is a row break; CRLF is handled by the '\n' branch.
+      if (text[i + 1] !== '\n') {
+        row.push(field);
+        field = '';
+        rows.push(row);
+        row = [];
+      }
+    } else {
+      field += c;
+    }
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
 
 async function enrichDatabase() {
-  const csvPath = '/home/agyworker/.gemini/antigravity-cli/brain/a1db117a-837b-4f2a-93ac-638e8ea66976/scratch/shopify_apps.csv';
-  const dbPath = path.join(__dirname, '../src/data/apps-database.json');
+  if (!csvPath) {
+    console.error('Usage: node scripts/enrich-database-logos.js <path/to/shopify_apps.csv>');
+    console.error('   or: ENRICH_CSV_PATH=<path/to/shopify_apps.csv> node scripts/enrich-database-logos.js');
+    console.error('The Shopify App Store listing CSV is not in this repository; supply its path explicitly.');
+    process.exit(1);
+  }
 
   if (!fs.existsSync(csvPath)) {
     console.error(`CSV dataset not found at ${csvPath}`);
@@ -19,28 +107,33 @@ async function enrichDatabase() {
   }
 
   console.log('1. Parsing Shopify App Store CSV dataset...');
-  const rl = readline.createInterface({
-    input: fs.createReadStream(csvPath),
-    crlfDelay: Infinity
-  });
+  const rows = parseCsv(fs.readFileSync(csvPath, 'utf8'));
 
   const slugMap = new Map();
   const nameMap = new Map();
 
-  for await (const line of rl) {
-    const firstComma = line.indexOf(',');
-    if (firstComma === -1) continue;
-    const slug = line.slice(0, firstComma).trim().toLowerCase();
-    const iconMatch = line.match(/(https:\/\/cdn\.shopify\.com\/app-store\/listing_images\/[a-f0-9]+\/icon\/[^\s",]+)/);
-    if (!iconMatch) continue;
-    const iconUrl = iconMatch[1];
+  for (const fields of rows) {
+    if (!fields || fields.length === 0) continue;
+    // Skip a header row, if the file has one.
+    if (fields[0].trim().toLowerCase() === 'slug') continue;
+
+    const slug = fields[0].trim().toLowerCase();
+    if (!slug) continue;
+
+    let iconUrl = null;
+    for (const value of fields) {
+      const iconMatch = value.match(ICON_URL_RE);
+      if (iconMatch) {
+        iconUrl = iconMatch[1];
+        break;
+      }
+    }
+    if (!iconUrl) continue;
 
     slugMap.set(slug, iconUrl);
 
-    const parts = line.split(',');
-    if (parts.length >= 3) {
-      const rawName = parts[2].replace(/^["\s]+|["\s]+$/g, '');
-      const cleanName = rawName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (fields.length >= 3) {
+      const cleanName = fields[2].trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       if (cleanName) {
         nameMap.set(cleanName, { slug, icon: iconUrl });
       }
