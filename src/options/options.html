@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Which Shopify App — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="options-wrap">
+    <header class="options-header">
+      <div class="brand-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <polyline points="9 12 11 14 15 10"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Which Shopify App — Settings</h1>
+        <p class="subtitle">Detection runs locally in your browser.</p>
+      </div>
+    </header>
+
+    <section class="options-card">
+      <h2>Scan history</h2>
+      <p>Stored scan results are kept locally in your browser. Clearing history removes all saved storefront audits.</p>
+      <button id="clear-history-btn" class="secondary-btn">Clear scan history</button>
+      <p id="clear-history-status" class="status-text" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="options-card">
+      <h2>Toolbar badge</h2>
+      <label class="toggle-row" for="badge-toggle">
+        <span>Show the number of detected apps on the toolbar icon</span>
+        <input type="checkbox" id="badge-toggle">
+      </label>
+    </section>
+
+    <section class="options-card">
+      <h2>App logos</h2>
+      <label class="toggle-row" for="icons-toggle">
+        <span>Fetch app logos from official &amp; third-party sources</span>
+        <input type="checkbox" id="icons-toggle">
+      </label>
+      <p class="note">App logos are fetched from official and third-party sources (for example the Shopify App Store). Turn this off to show a letter instead of each logo — no logo images are loaded.</p>
+    </section>
+
+    <p class="options-footer">Version <span id="options-version"></span> · Detection runs locally; icons and the app-listing lookup may fetch from Shopify or third parties.</p>
+  </main>
+
+  <script src="options.js"></script>
+</body>
+</html>
