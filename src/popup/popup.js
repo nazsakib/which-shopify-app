@@ -33,8 +33,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   const footerStatus = document.getElementById('footer-status');
   const rescanBtn = document.getElementById('rescan-btn');
   const restrictedUi = document.getElementById('restricted-ui');
+  const restrictedTitle = document.getElementById('restricted-title');
+  const restrictedMessage = document.getElementById('restricted-message');
   const restrictedRetryBtn = document.getElementById('restricted-retry-btn');
+  const popoutBtn = document.getElementById('popout-btn');
+  const versionTagEl = document.getElementById('version-tag');
   const toastEl = document.getElementById('toast');
+
+  // Popup version comes from the manifest at runtime (B8), never hardcoded.
+  if (versionTagEl) {
+    try {
+      versionTagEl.textContent = `v${chrome.runtime.getManifest().version}`;
+    } catch (error) {}
+  }
 
   // --- State ---
   let rawData = null;
@@ -43,6 +54,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   let toastTimeout = null;
   let isScanning = false;
   let lastRenderFingerprint = '';
+  let backgroundRefreshInFlight = false;
+
+  // Extension settings (chrome.storage.local key 'wsa_settings').
+  // Defaults match the options page: badge on, icon fetching on.
+  let settings = { badgeEnabled: true, fetchIcons: true };
 
   // Category labels map
   const CATEGORY_LABELS = {
@@ -82,7 +98,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Update sidebar active state
     sidebarItems.forEach(item => {
-      item.classList.toggle('active', item.getAttribute('data-category') === category);
+      const isActive = item.getAttribute('data-category') === category;
+      item.classList.toggle('active', isActive);
+      item.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
 
     // Update panel header title
@@ -104,14 +122,65 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
+  // Pages the extension cannot run on: browser UI, the Chrome Web Store,
+  // PDFs and other restricted schemes. Shown distinctly from "not a Shopify store" (U2).
+  function isRestrictedPage(url) {
+    if (!url) return true;
+    const lower = url.toLowerCase();
+    const restrictedSchemes = ['chrome://', 'chrome-extension://', 'edge://', 'about:', 'view-source:', 'devtools://', 'moz-extension://'];
+    if (restrictedSchemes.some(scheme => lower.startsWith(scheme))) return true;
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'chromewebstore.google.com') return true;
+      if (parsed.hostname === 'chrome.google.com' && parsed.pathname.toLowerCase().startsWith('/webstore')) return true;
+      if (parsed.pathname.toLowerCase().endsWith('.pdf')) return true;
+    } catch (error) {}
+    return false;
+  }
+
+  // A cached audit is only valid for the storefront it was recorded on (B2).
+  // Tab ids get reused across navigations, so the stored domain must match
+  // the current tab's hostname (normalised the same way the detector stores it).
+  function isCacheForCurrentDomain(cached, hostname) {
+    if (!cached || !cached.results) return false;
+    const cachedDomain = (cached.storeInfo && cached.storeInfo.domain) || '';
+    return cachedDomain.toLowerCase() === (hostname || '').toLowerCase();
+  }
+
+  // Stale-while-revalidate (U1): ask the content script for a fresh scan
+  // without wiping the cached cards. Fresh results replace the cache when
+  // they arrive; a failed refresh simply leaves the cached results on screen.
+  function refreshInBackground(tab) {
+    if (!tab || !tab.id || isScanning || backgroundRefreshInFlight) return;
+    backgroundRefreshInFlight = true;
+    chrome.tabs.sendMessage(tab.id, { type: 'SCAN_REQUEST', force: true }, (response) => {
+      backgroundRefreshInFlight = false;
+      if (chrome.runtime.lastError) return;
+      if (response && response.results) {
+        rawData = {
+          results: response.results,
+          storeInfo: response.storeInfo || {}
+        };
+        renderAll();
+      }
+    });
+  }
+
   // --- Storefront Audit Lifecycle ---
   async function loadOrScanStorefront(forceRefresh = false) {
     if (isScanning) return;
 
     const tab = await resolveTargetTab();
-    if (!tab || !tab.id || !tab.url || tab.url.startsWith('chrome://')) {
+    if (!tab || !tab.id || !tab.url) {
       isScanning = false;
-      showRestrictedState();
+      showRestrictedState('restricted');
+      return;
+    }
+
+    // Restricted pages can never be scanned — say so, instead of "Not a Shopify Storefront".
+    if (isRestrictedPage(tab.url)) {
+      isScanning = false;
+      showRestrictedState('restricted');
       return;
     }
 
@@ -132,9 +201,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       try {
         const cacheData = await chrome.storage.local.get([storageKey, domainKey].filter(Boolean));
         const cached = cacheData[storageKey] || (domainKey ? cacheData[domainKey] : null);
-        if (cached && cached.results) {
+        if (isCacheForCurrentDomain(cached, tabHostname)) {
           rawData = cached;
           renderAll();
+          // Stale-while-revalidate: show the cache now, refresh behind it.
+          refreshInBackground(tab);
           return;
         }
       } catch (error) {}
@@ -162,7 +233,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       try {
         const data = await chrome.storage.local.get([storageKey, domainKey].filter(Boolean));
         const cached = data[storageKey] || (domainKey ? data[domainKey] : null);
-        if (cached && cached.results) {
+        if (isCacheForCurrentDomain(cached, tabHostname)) {
           rawData = cached;
           renderAll();
           return;
@@ -229,11 +300,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     const totalFiltered = filteredActiveApps.length + filteredScriptApps.length + filteredGhostApps.length;
     const totalAll = active.length + scripts.length + ghosts.length;
 
-    // Deduplication Fingerprint
+    // Deduplication Fingerprint (B11): counts alone are not enough —
+    // a background refresh that swaps WHICH apps are detected (same
+    // counts) must still re-render, so the sorted app names are part
+    // of the fingerprint.
     const renderStateFingerprint = JSON.stringify({
+      storeDomain: (storeInfo.domain || '').toLowerCase(),
       activeCount: filteredActiveApps.length,
       scriptCount: filteredScriptApps.length,
       ghostCount: filteredGhostApps.length,
+      appNames: [...filteredActiveApps, ...filteredScriptApps, ...filteredGhostApps].map(a => a.name || '').sort().join('|'),
       activeTheme: storeInfo.theme,
       searchQuery: searchFilterQuery,
       selectedCategory: activeCategory
@@ -253,7 +329,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (footerStatus) {
       footerStatus.textContent = searchFilterQuery
         ? `${totalFiltered} of ${totalAll} apps matching "${searchFilterQuery}"`
-        : `${totalAll} apps analyzed • 100% Client-Side`;
+        : `${totalAll} apps analyzed • Detection runs locally`;
     }
 
     // Render Lists
@@ -275,10 +351,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         : 'Clean storefront — no residual ghost snippets';
       const emptyIcon = type === 'active' ? '📦' : type === 'script' ? '⚡' : '✨';
       container.innerHTML = `
-        <div class="empty-box">
+        <li class="empty-box">
           <span class="empty-icon">${emptyIcon}</span>
           <div>${emptyLabel}</div>
-        </div>`;
+        </li>`;
       return;
     }
 
@@ -302,12 +378,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Category
       const category = app.category || 'Ecommerce';
 
-      // Alternative suggestion
-      const altHtml = app.alternative ? `
-        <div class="alt-tip-box">
-          💡 <strong>Tip:</strong> Try <strong>${escapeHtml(app.alternative.name)}</strong> — ${escapeHtml(app.alternative.reason)}
-        </div>` : '';
-
       // Detected Components / Scripts (if any)
       const componentsHtml = (Array.isArray(app.components) && app.components.length > 0) ? `
         <div class="components-row" title="Detected Components & Scripts">
@@ -316,15 +386,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>` : '';
 
       return `
-        <div class="app-card">
+        <li class="app-card">
           <div class="card-top">
             <div class="app-main">
               <div class="app-avatar" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(name)}">
-                ${icon ? `
-                  <img src="${escapeHtml(icon)}" class="app-logo-img" alt="${escapeHtml(name)}" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
-                  <span class="app-avatar-fallback" style="display:none;">${initial}</span>
+                ${icon && settings.fetchIcons ? `
+                  <img src="${escapeHtml(icon)}" class="app-logo-img" alt="${escapeHtml(name)}" loading="lazy" />
+                  <span class="app-avatar-fallback" style="display:none;">${escapeHtml(initial)}</span>
                 ` : `
-                  <span class="app-avatar-fallback">${initial}</span>
+                  <span class="app-avatar-fallback">${escapeHtml(initial)}</span>
                 `}
               </div>
               <div class="app-name-wrap">
@@ -346,16 +416,33 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
 
           ${componentsHtml}
-          ${altHtml}
-        </div>`;
+        </li>`;
     }).join('');
+
+    // Programmatic logo error handling (TOP4): MV3 CSP blocks inline onerror
+    // attributes, so the handler is attached here instead — the same pattern
+    // already used in loadMissingAppIcons. A failed logo hides itself and
+    // reveals the letter fallback.
+    container.querySelectorAll('img.app-logo-img').forEach((logoImage) => {
+      const fallbackElement = logoImage.nextElementSibling;
+      logoImage.onerror = () => {
+        logoImage.style.display = 'none';
+        if (fallbackElement) fallbackElement.style.display = 'flex';
+      };
+      // The image may already have failed before this handler was attached.
+      if (logoImage.complete && logoImage.naturalWidth === 0) {
+        logoImage.style.display = 'none';
+        if (fallbackElement) fallbackElement.style.display = 'flex';
+      }
+    });
 
     loadMissingAppIcons(container);
   }
 
   // --- Dynamic On-Demand Logo Loader ---
   function loadMissingAppIcons(container) {
-    if (!container) return;
+    // Icon fetching off (S1): never create logo <img> elements — letter fallback only.
+    if (!container || !settings.fetchIcons) return;
     const avatarElements = container.querySelectorAll('.app-avatar:not([data-icon-loaded])');
     avatarElements.forEach(avatarElement => {
       const appSlug = avatarElement.getAttribute('data-slug') || '';
@@ -407,12 +494,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (loading) {
       if (restrictedUi) restrictedUi.style.display = 'none';
       const skeletonHtml = `
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
+        <li class="skeleton-card"></li>
+        <li class="skeleton-card"></li>
+        <li class="skeleton-card"></li>
+        <li class="skeleton-card"></li>
+        <li class="skeleton-card"></li>
+        <li class="skeleton-card"></li>
       `;
       if (listActive) listActive.innerHTML = skeletonHtml;
       if (listScripts) listScripts.innerHTML = skeletonHtml;
@@ -422,9 +509,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // --- Restricted / Non-Shopify State ---
-  function showRestrictedState() {
+  // reason: 'not-shopify' (a real page that is not a Shopify storefront) or
+  // 'restricted' (a page the extension cannot run on at all, U2).
+  function showRestrictedState(reason = 'not-shopify') {
     setLoadingState(false);
     if (restrictedUi) restrictedUi.style.display = 'flex';
+    if (restrictedTitle) {
+      restrictedTitle.textContent = reason === 'restricted' ? "Can't Run on This Page" : 'Not a Shopify Storefront';
+    }
+    if (restrictedMessage) {
+      restrictedMessage.textContent = reason === 'restricted'
+        ? 'Which Shopify App can’t run on browser pages like this one — Chrome pages, the Web Store, PDFs and other restricted pages. Open a Shopify storefront to run an audit.'
+        : 'Which Shopify App analyzes Shopify theme architectures, active apps, script dependencies, and residual ghost snippets. Navigate to any active Shopify store to run an instant audit.';
+    }
     if (listActive) listActive.innerHTML = '';
     if (listScripts) listScripts.innerHTML = '';
     if (listGhosts) listGhosts.innerHTML = '';
@@ -538,10 +635,28 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (restrictedRetryBtn) restrictedRetryBtn.addEventListener('click', () => loadOrScanStorefront(true));
   if (quickExportBtn) quickExportBtn.addEventListener('click', copyMarkdownAudit);
 
+  // --- Pop Out Button (U3) ---
+  if (popoutBtn) {
+    // Already running as a popout window (opened with ?tabId=): no need to pop out again.
+    if (new URLSearchParams(window.location.search).get('tabId')) {
+      popoutBtn.style.display = 'none';
+    }
+    popoutBtn.addEventListener('click', async () => {
+      const tab = await resolveTargetTab();
+      if (!tab || !tab.id) {
+        showToast('No store tab to pop out');
+        return;
+      }
+      const popupUrl = `${chrome.runtime.getURL('src/popup/popup.html')}?tabId=${tab.id}`;
+      chrome.windows.create({ url: popupUrl, type: 'popup', width: 900, height: 650 });
+    });
+  }
+
   // --- Keyboard Shortcuts ---
   document.addEventListener('keydown', (event) => {
-    // Press 'R' to rescan (when not typing in search)
-    if (event.key === 'r' && document.activeElement !== appSearchInput) {
+    // Press 'R' to rescan, only when the popup body itself has focus (U4) —
+    // never while focus is on a button, link or input.
+    if (event.key === 'r' && document.activeElement === document.body) {
       loadOrScanStorefront(true);
     }
     // Press '/' to focus search
@@ -562,6 +677,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       .replace(/'/g, '&#39;');
   }
 
-  // Initial audit load (prefers cached results if available)
-  loadOrScanStorefront(false);
+  // Load saved settings first, then run the initial audit load
+  // (prefers cached results if available).
+  chrome.storage.local.get('wsa_settings').then((stored) => {
+    if (stored.wsa_settings) settings = { ...settings, ...stored.wsa_settings };
+    loadOrScanStorefront(false);
+  }).catch(() => {
+    loadOrScanStorefront(false);
+  });
+
+  // Re-render if settings change from the options page while the popup is open.
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes.wsa_settings || !changes.wsa_settings.newValue) return;
+    settings = { ...settings, ...changes.wsa_settings.newValue };
+    lastRenderFingerprint = '';
+    renderAll();
+  });
 });
